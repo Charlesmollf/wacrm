@@ -406,12 +406,19 @@ export default function InboxPage() {
       // react-hooks/set-state-in-effect. Runs once per ?c=<id> URL value
       // via the ref, so realtime refreshes of the list can't snap the
       // user back to the deep-linked thread after they've navigated.
+      // Lee el ?c= de la URL REAL del navegador. useSearchParams puede
+      // quedarse con un valor viejo (el ultimo chat abierto) por el
+      // replaceState de handleSelectConversation.
+      const urlConvId =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("c")
+          : deepLinkConvId;
       if (
-        deepLinkConvId &&
-        autoSelectedForDeepLinkRef.current !== deepLinkConvId &&
+        urlConvId &&
+        autoSelectedForDeepLinkRef.current !== urlConvId &&
         loaded.length > 0
       ) {
-        autoSelectedForDeepLinkRef.current = deepLinkConvId;
+        autoSelectedForDeepLinkRef.current = urlConvId;
         // If the deep-linked conversation is already the active one
         // (e.g. because the user clicked it in the list and we
         // router.replace()'d the URL, which made the ConversationList
@@ -421,8 +428,27 @@ export default function InboxPage() {
         // conversationId didn't change, MessageThread wouldn't
         // refetch. The thread would read "No messages yet" until a
         // full page reload rehydrated state from scratch.
-        if (activeConversation?.id === deepLinkConvId) return;
-        const match = loaded.find((c) => c.id === deepLinkConvId);
+        if (activeConversation?.id === urlConvId) return;
+        const match = loaded.find((c) => c.id === urlConvId);
+        if (!match) {
+          // La lista llega cortada a 1000 filas: si el chat no esta,
+          // se pide directo por su id.
+          void (async () => {
+            const { data } = await createClient()
+              .from("conversations")
+              .select(CONVERSATION_SELECT)
+              .eq("id", urlConvId)
+              .maybeSingle();
+            if (!data) return;
+            const conv = normalizeConversation(data as never);
+            setConversations((prev) =>
+              prev.some((c) => c.id === conv.id) ? prev : [conv, ...prev],
+            );
+            setActiveConversation(conv);
+            setActiveContact(conv.contact ?? null);
+            setMessages([]);
+          })();
+        }
         if (match) {
           setActiveConversation(match);
           setActiveContact(match.contact ?? null);
