@@ -1049,6 +1049,46 @@ async function processMessage(
     })()
   }
 
+  // RECONEXION AUTOMATICA DEL BOT. Si el bot esta pausado en este chat
+  // (handoff o apagado) y el cliente muestra intencion de compra, se
+  // reconecta solo y contesta. Excepcion: si una persona del equipo le
+  // escribio en los ultimos 20 min, esa persona lleva la conversacion.
+  if (!flowConsumed && !interactiveReplyId && !esInterno && inboundText.trim()) {
+    try {
+      const intencionRe =
+        /\b(quiero|quisiera|quisi[eé]ramos|necesito|me interesa|me gustar[ií]a|info(rmaci[oó]n)?|precio|precios|cu[aá]nto|cuesta|combo|combos|bolsa|bolsas|comprar|pedir|pedido|ordenar|caf[eé]|disponible|enviar|env[ií]o|llevar)\b/i
+      if (intencionRe.test(inboundText)) {
+        const adm = supabaseAdmin()
+        const { data: cv } = await adm
+          .from('conversations')
+          .select('ai_autoreply_disabled, assigned_agent_id')
+          .eq('id', conversation.id)
+          .maybeSingle()
+        if (cv && (cv.ai_autoreply_disabled || cv.assigned_agent_id)) {
+          const { data: ultAgente } = await adm
+            .from('messages')
+            .select('received_at, created_at')
+            .eq('conversation_id', conversation.id)
+            .eq('sender_type', 'agent')
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+          const t = ultAgente ? new Date(String(ultAgente.created_at)).getTime() : 0
+          const humanoActivo = t > 0 && Date.now() - t < 20 * 60_000
+          if (!humanoActivo) {
+            await adm
+              .from('conversations')
+              .update({ ai_autoreply_disabled: false, assigned_agent_id: null })
+              .eq('id', conversation.id)
+            console.log('[webhook] bot reconectado por intencion de compra:', conversation.id)
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[webhook] reconexion automatica fallo:', err)
+    }
+  }
+
   // AI auto-reply.
   if (!flowConsumed && !interactiveReplyId && !esInterno) {
     // Stickers are just webp images — route them through the same
