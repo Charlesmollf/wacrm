@@ -32,13 +32,11 @@ const EXCLUDE_TAG_NAMES = [
   'fianzas',
   'personal',
   'persona-clave',
-  'Cliente viejo',
-  'Cliente nuevo',
 ]
 // Ventana de silencio para el recordatorio (horas desde el último
 // mensaje del cliente). Amplia por si el cron corre esporádicamente,
 // pero siempre antes de que se cierre la ventana de 24h.
-const MIN_HOURS = 12
+const MIN_HOURS = 4
 const MAX_HOURS = 23.5
 const MAX_PER_RUN = 25
 
