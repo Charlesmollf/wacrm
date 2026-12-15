@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { engineSendText } from '@/lib/flows/meta-send'
 import { isBusinessHoursGT } from './pipeline-timers'
+import { runDatosFaltantesFollowups } from './datos-followup'
 
 // ============================================================
 // Seguimiento proactivo dentro de la ventana de 24h.
@@ -67,6 +68,17 @@ export async function runLeadFollowups(db: SupabaseClient): Promise<FollowupResu
   // Manda mensajes a clientes → respeta el horario hábil.
   if (!isBusinessHoursGT()) return result
   const now = Date.now()
+
+  // Pedido armado sin datos completos (incluye clientes viejos/nuevos).
+  // Va PRIMERO: al enviar marca 'seguimiento-24h' para que el recordatorio
+  // generico de abajo no le mande un segundo mensaje al mismo cliente.
+  try {
+    const r2 = await runDatosFaltantesFollowups(db)
+    result.sent += r2.sent
+    result.reset += r2.reset
+  } catch (err) {
+    console.error('[lead-followup] datos-faltantes failed:', err)
+  }
 
   try {
     const { data: stages } = await db
