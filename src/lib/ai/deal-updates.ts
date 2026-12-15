@@ -460,8 +460,13 @@ export async function applyDealUpdates(
       (deal as { payment_method?: string | null }).payment_method ||
       ''
     const declaredStatus = (updates.payment_status || '').toLowerCase()
+    // Solo si el total ya se habia cotizado en un turno anterior: si la
+    // cotizacion es de ESTE turno, el cliente aun no confirma (p.ej. cliente
+    // importado que ya traia Contra entrega en la ficha).
+    const totalYaCotizado = (Number((deal as { value?: number | string | null }).value) || 0) > 0
     if (
       updates.total &&
+      totalYaCotizado &&
       /contra\s*entrega/i.test(effectiveMethod) &&
       !declaredStatus.includes('pagad') &&
       !declaredStatus.includes('confirmar')
@@ -505,7 +510,7 @@ export async function applyDealUpdates(
       .toLowerCase()
       .includes('confirmar')
 
-    if (hayMovimientoDePedido && !yaEnCola && !yaVaACerrar) {
+    if (hayMovimientoDePedido && totalYaCotizado && !yaEnCola && !yaVaACerrar) {
       const cierre = evaluarCierre({
         nombre: nombreUtilizable,
         combo: updates.combo ?? comboGuardado,
