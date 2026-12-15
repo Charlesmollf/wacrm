@@ -145,27 +145,41 @@ export async function dispatchInboundToAiReply(
       const base = envio?.sold_at || envio?.created_at
       const edadDias = base ? (Date.now() - new Date(base).getTime()) / 86_400_000 : 999
       if (envio?.tracking_number && edadDias <= 15) {
-        const { data: ult } = await db
+        // Texto de los mensajes del cliente desde la ultima respuesta
+        // nuestra (max 6). Si pide cafe nuevo / precio / manda datos de un
+        // pedido nuevo, el bot SI contesta. Eber Santos (9-12): escribio
+        // "Quiero un Kenya" + datos y nadie le contesto por esta regla.
+        const { data: ultMsgs } = await db
           .from('messages')
-          .select('content_text')
+          .select('content_text, sender_type, received_at, created_at')
           .eq('conversation_id', conversationId)
-          .eq('sender_type', 'customer')
-          .order('received_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-        const txt = String(ult?.content_text ?? '').trim()
+          .order('created_at', { ascending: false })
+          .limit(12)
+        const recientes: string[] = []
+        for (const m of ultMsgs ?? []) {
+          if (m.sender_type !== 'customer') break
+          recientes.push(String(m.content_text ?? '').trim())
+          if (recientes.length >= 6) break
+        }
+        const txt = recientes[0] ?? ''
+        const todo = recientes.join(' \n ')
         const soloAgradece =
           !/[a-zA-ZáéíóúñÁÉÍÓÚÑ]/.test(txt) ||
           /^(muchas\s+)?(gracias|ok|okey|listo|perfecto|excelente|bendiciones|de nada)\b[^a-zA-Z]{0,12}$/i.test(txt)
-        if (!soloAgradece) {
-          void notifyHumanNeeded(db, {
-            accountId,
-            conversationId,
-            contactId,
-            preview: `Cliente con pedido ya enviado (guia ${envio.tracking_number}) escribio: "${txt.slice(0, 200)}". El bot no contesto.`,
-          })
+        const quierePedidoNuevo =
+          /\b(quiero|quisiera|quisi[eé]ramos|necesito|me interesa|me gustar[ií]a|otro|otra|m[aá]s caf[eé]|info(rmaci[oó]n)?|precio|cu[aá]nto|combo|bolsa|comprar|pedir|contra entrega)\b/i.test(todo)
+        if (!quierePedidoNuevo) {
+          if (!soloAgradece) {
+            void notifyHumanNeeded(db, {
+              accountId,
+              conversationId,
+              contactId,
+              preview: `Cliente con pedido ya enviado (guia ${envio.tracking_number}) escribio: "${txt.slice(0, 200)}". El bot no contesto.`,
+            })
+          }
+          return
         }
-        return
+        // Pedido nuevo de un cliente con guia reciente: sigue al bot.
       }
     } catch (e) {
       console.error('[ai auto-reply] chequeo de pedido enviado fallo:', e)
