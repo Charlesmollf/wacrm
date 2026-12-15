@@ -1075,13 +1075,62 @@ async function processMessage(
         waMessageId: message.id,
       })
     } else if (inboundText.trim()) {
-      await dispatchInboundToAiReply({
-        accountId,
-        conversationId: conversation.id,
-        contactId: contactRecord.id,
-        configOwnerUserId,
-        waMessageId: message.id,
-      })
+      // Foto sin responder + texto pegado ("Gracias", "ya transferi"): el
+      // handler de la foto se retira al ver el texto nuevo, y el handler del
+      // texto no veia la imagen — la boleta nunca se verificaba. Luis
+      // Monterroso (9-12): boleta 9:18:49 + "Gracias" 9:18:54, el bot dijo
+      // "recibi su captura" pero el pedido quedo en Pendiente. Si hay una
+      // imagen reciente sin respuesta, la atiende este handler (vision) con
+      // el texto como pie de foto.
+      let imagenPendiente: string | null = null
+      try {
+        const adm = supabaseAdmin()
+        const { data: ultNuestra } = await adm
+          .from('messages')
+          .select('received_at')
+          .eq('conversation_id', conversation.id)
+          .neq('sender_type', 'customer')
+          .order('received_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        const desde = new Date(Date.now() - 3 * 60_000).toISOString()
+        let q = adm
+          .from('messages')
+          .select('media_url, received_at')
+          .eq('conversation_id', conversation.id)
+          .eq('sender_type', 'customer')
+          .eq('content_type', 'image')
+          .gt('received_at', desde)
+        if (ultNuestra?.received_at) q = q.gt('received_at', ultNuestra.received_at)
+        const { data: img } = await q
+          .order('received_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        const m = /\/api\/whatsapp\/media\/([^/?#]+)/.exec(String(img?.media_url ?? ''))
+        imagenPendiente = m ? m[1] : null
+      } catch (err) {
+        console.error('[webhook] buscar imagen pendiente fallo:', err)
+      }
+      if (imagenPendiente) {
+        await dispatchInboundImageToAiReply({
+          accountId,
+          conversationId: conversation.id,
+          contactId: contactRecord.id,
+          configOwnerUserId,
+          mediaId: imagenPendiente,
+          accessToken,
+          caption: inboundText.trim(),
+          waMessageId: message.id,
+        })
+      } else {
+        await dispatchInboundToAiReply({
+          accountId,
+          conversationId: conversation.id,
+          contactId: contactRecord.id,
+          configOwnerUserId,
+          waMessageId: message.id,
+        })
+      }
     }
   }
 
