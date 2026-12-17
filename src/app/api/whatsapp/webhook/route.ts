@@ -1,3 +1,4 @@
+import { syncPaymentTag } from '@/lib/crm/payment-tags'
 import { NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
@@ -1086,6 +1087,64 @@ async function processMessage(
       }
     } catch (err) {
       console.error('[webhook] reconexion automatica fallo:', err)
+    }
+  }
+
+  // PEDIDO VIEJO -> NUEVO CICLO. Si el cliente ya compro (pedido Pagado en
+  // Enviado/Ganados desde hace 7+ dias) y vuelve a escribir con intencion de
+  // compra, su ficha vuelve a Pendiente/Negociacion sin guia ni marcas de la
+  // hoja, para que el pedido nuevo no se mezcle con el anterior.
+  if (!flowConsumed && !interactiveReplyId && !esInterno && inboundText.trim()) {
+    try {
+      const nuevoCicloRe =
+        /\b(quiero|quisiera|quisi[eé]ramos|necesito|me interesa|me gustar[ií]a|precio|precios|cu[aá]nto|cuesta|combo|combos|bolsa|bolsas|comprar|pedir|ordenar|disponible|otro pedido|otra bolsa)\b/i
+      if (nuevoCicloRe.test(inboundText)) {
+        const adm = supabaseAdmin()
+        const { data: dl } = await adm
+          .from('deals')
+          .select('id, pipeline_id, stage_id, payment_status, sold_at, stage_entered_at')
+          .eq('contact_id', contactRecord.id)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        if (dl && String(dl.payment_status || '').toLowerCase().includes('pagad')) {
+          const { data: etapas } = await adm
+            .from('pipeline_stages')
+            .select('id, name')
+            .eq('pipeline_id', dl.pipeline_id)
+            .in('name', ['Enviado', 'Ganados', 'Negociación'])
+          const nombre = (id: string) => etapas?.find((e: { id: string; name: string }) => e.id === id)?.name
+          const negociacion = etapas?.find((e: { id: string; name: string }) => e.name === 'Negociación')
+          const ref = dl.sold_at || dl.stage_entered_at
+          const viejo = ref ? Date.now() - new Date(String(ref)).getTime() > 7 * 86_400_000 : false
+          const etapaActual = nombre(String(dl.stage_id))
+          if (negociacion && viejo && (etapaActual === 'Enviado' || etapaActual === 'Ganados')) {
+            await adm
+              .from('deals')
+              .update({
+                payment_status: 'Pendiente',
+                stage_id: negociacion.id,
+                stage_entered_at: new Date().toISOString(),
+                sold_at: null,
+                value: 0,
+                tracking_number: null,
+                tracking_notified_at: null,
+                sheet_pushed_at: null,
+                confirm_requested_at: null,
+                comprobante_recibido_at: null,
+              })
+              .eq('id', dl.id)
+            void syncPaymentTag(adm, {
+              accountId,
+              contactId: contactRecord.id,
+              paymentStatus: 'Pendiente',
+            })
+            console.log('[webhook] pedido viejo reiniciado a nuevo ciclo:', dl.id)
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[webhook] reinicio de ciclo fallo:', err)
     }
   }
 
