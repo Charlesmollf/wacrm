@@ -117,7 +117,10 @@ export async function reportPurchaseForDeal(
       firstName,
       lastName,
       ctwaClid,
-      eventId: `deal_${deal.id}`,
+      // Un id por COMPRA, no por deal: el deal se reutiliza cuando el cliente
+      // recompra, y con `deal_<id>` Meta tiraba la recompra como duplicada.
+      // Mismo sold_at = mismo id, asi que los reintentos siguen deduplicando.
+      eventId: deal.sold_at ? `deal_${deal.id}_${new Date(deal.sold_at).getTime()}` : `deal_${deal.id}`,
       eventTime,
       wabaId: config.waba_id ?? null,
     })
