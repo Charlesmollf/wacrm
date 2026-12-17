@@ -416,6 +416,7 @@ export async function applyDealUpdates(
           // La guia vieja era de la compra anterior.
           patch.tracking_number = null
           patch.tracking_notified_at = null
+          patch.sheet_pushed_at = null
         } else if (!prevSold) {
           patch.sold_at = new Date().toISOString()
         }
@@ -438,6 +439,7 @@ export async function applyDealUpdates(
         patch.comprobante_recibido_at = null
         patch.tracking_number = null
         patch.tracking_notified_at = null
+        patch.sheet_pushed_at = null
       }
     }
 
