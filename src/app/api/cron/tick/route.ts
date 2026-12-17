@@ -8,6 +8,7 @@ import { runLeadFollowups } from '@/lib/crm/lead-followup'
 import { avisarGuiasPendientes } from '@/lib/shipping/avisar-guia'
 import { reconcileCapiPurchases } from '@/lib/crm/capi-reconcile'
 import { reconcileSheetPushes } from '@/lib/sheets/reconcile-sheet'
+import { syncEnviadosDesdeHoja } from '@/lib/sheets/sync-from-sheet'
 
 export const maxDuration = 60
 
@@ -66,6 +67,19 @@ export async function GET(request: Request) {
     timers = await runPipelineTimers(admin)
   } catch (e) {
     console.error('[cron/tick] pipeline timers failed:', e)
+  }
+
+  // Hoja Pedidos -> CRM (ventas cerradas a mano que si vinieron de anuncio).
+  // Cada ~10 min basta; el reconciliador de CAPI de abajo manda la compra.
+  try {
+    if (new Date().getMinutes() % 10 < 5) {
+      const { data: cuentas } = await admin.from('whatsapp_config').select('account_id')
+      for (const c of cuentas ?? []) {
+        await syncEnviadosDesdeHoja(admin, c.account_id as string)
+      }
+    }
+  } catch (e) {
+    console.error('[cron/tick] sync hoja failed:', e)
   }
 
   let capiReconcile: unknown = null
