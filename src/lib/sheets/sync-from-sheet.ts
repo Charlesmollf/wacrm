@@ -64,17 +64,18 @@ export async function syncEnviadosDesdeHoja(
 
     try {
       // 1) Deal por id de la hoja, si lo trae.
-      let deal: {
+      type DealRow = {
         id: string
         contact_id: string
         payment_status: string | null
         sold_at: string | null
         capi_sent_at: string | null
-      } | null = null
+      }
+      let deal = null as DealRow | null
       const cols = 'id, contact_id, payment_status, sold_at, capi_sent_at'
       if (f.deal_id) {
         const { data } = await db.from('deals').select(cols).eq('id', f.deal_id).maybeSingle()
-        deal = data as typeof deal
+        deal = data as DealRow | null
       }
       // 2) Si no, el contacto por telefono (ultimos 8 digitos) y su deal mas reciente.
       if (!deal) {
@@ -95,7 +96,7 @@ export async function syncEnviadosDesdeHoja(
           .order('created_at', { ascending: false })
           .limit(1)
           .maybeSingle()
-        deal = data as typeof deal
+        deal = data as DealRow | null
         if (!deal) { out.sinCliente++; continue }
       }
 
